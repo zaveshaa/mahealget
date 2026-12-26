@@ -1,12 +1,42 @@
 # mahealget
 
-Server telemetry collection and monitoring service.
+Server telemetry collection and monitoring.
 
-## Requirements
+## Console mode
 
-Go 1.23+, Docker with Compose.
+Single binary, no Docker or local infrastructure. Both machines need outbound WSS to `broker.emqx.io:8084` (override with `--broker`). Payloads are encrypted end-to-end with AES-256-GCM using the pairing key.
 
-## Run
+On the machine to monitor (macOS Intel):
+
+```sh
+./mahealget host
+```
+
+Output:
+
+```text
+device id:  d1cde56a1164
+pairing key: 348497dca01b783c24048cc431038359
+broker:     wss://broker.emqx.io:8084/mqtt
+```
+
+On the controlling machine (Windows PowerShell):
+
+```powershell
+.\mahealget.exe watch d1cde56a1164 --key 348497dca01b783c24048cc431038359
+```
+
+For a single snapshot: `.\mahealget.exe watch <device-id> --key <pairing-key> --once`.
+Add `--json` for full JSON snapshots.
+
+Interactive commands: `get`, `ping`, `interval <duration>`, `quit`.
+
+Host options: `--id`, `--key`, `--broker`, `--interval` (default `5s`), `--json`.
+Identity is stored in `~/.mahealget/identity.json`.
+
+## Pipeline mode (PostgreSQL + Redis + Kafka)
+
+Requirements: Go 1.23+, Docker with Compose.
 
 ```sh
 make up
@@ -14,13 +44,10 @@ make run-server
 make run-agent
 ```
 
-## Build
+Build Linux binaries: `make build-linux`.
+Build console binaries for macOS/Windows: `make build-cli`.
 
-```sh
-make build-linux
-```
-
-## Configuration
+### Configuration
 
 | Variable | Default | Description |
 | --- | --- | --- |
@@ -40,7 +67,7 @@ make build-linux
 | `MEMORY_WARNING` / `MEMORY_CRITICAL` | `75` / `90` | Memory thresholds (%) |
 | `TEMP_WARNING` / `TEMP_CRITICAL` | `75` / `90` | Temperature thresholds (°C) |
 
-## API
+### REST API
 
 ```sh
 curl http://localhost:8080/health

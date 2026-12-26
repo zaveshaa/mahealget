@@ -99,15 +99,19 @@ func Evaluate(s *domain.Snapshot, t config.Thresholds) {
 	reasons := make([]string, 0, 3)
 
 	check := func(name string, value, warn, crit float64) {
+		unit := "%"
+		if name == "temp" {
+			unit = "C"
+		}
 		switch {
 		case crit > 0 && value >= crit:
 			status = domain.StatusCritical
-			reasons = append(reasons, fmt.Sprintf("%s=%.1f%%", name, value))
+			reasons = append(reasons, fmt.Sprintf("%s=%.1f%s", name, value, unit))
 		case warn > 0 && value >= warn && status != domain.StatusCritical:
 			if status != domain.StatusWarning {
 				status = domain.StatusWarning
 			}
-			reasons = append(reasons, fmt.Sprintf("%s=%.1f%%", name, value))
+			reasons = append(reasons, fmt.Sprintf("%s=%.1f%s", name, value, unit))
 		}
 	}
 
