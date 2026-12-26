@@ -1,0 +1,5 @@
+bin/
+/agent
+/server
+.env
+*.log
