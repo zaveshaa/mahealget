@@ -244,7 +244,7 @@ func sendSnapshot(ctx context.Context, client *transport.Client, collector agent
 		fmt.Printf("%s %s cpu=%.1f%% mem=%.1f%% temp=%.1fC uptime=%ds\n",
 			snap.CollectedAt.Format("15:04:05"), snap.Status, snap.CPUUsage, snap.MemoryUsage, snap.MaxTemp, snap.Uptime)
 	}
-	if err := client.Publish(ctx, transport.TelemetryTopic(snap.Host), transport.Packet{Type: transport.TypeSnapshot, Snapshot: &snap}); err != nil {
+	if err := client.Publish(ctx, transport.TelemetryTopic(snap.Host), transport.Packet{Type: transport.TypeSnapshot, Snapshot: &snap}); err != nil && ctx.Err() == nil {
 		slog.Error("publish snapshot", "error", err)
 	}
 }

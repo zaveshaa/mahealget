@@ -54,8 +54,8 @@ func Connect(ctx context.Context, cfg Config, logger *slog.Logger) (*Client, err
 		SetAutoReconnect(true).
 		SetResumeSubs(true).
 		SetCleanSession(true).
-		SetKeepAlive(30 * time.Second).
-		SetPingTimeout(10 * time.Second)
+		SetKeepAlive(60 * time.Second).
+		SetPingTimeout(30 * time.Second)
 
 	if cfg.Will {
 		opts.SetWill(PresenceTopic(cfg.ID), "offline", 1, true)
