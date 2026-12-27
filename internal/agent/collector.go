@@ -75,6 +75,9 @@ func readTemperatures() (map[string]float64, float64) {
 
 	maxTemp := 0.0
 	for i, st := range stats {
+		if st.Temperature <= 0 || st.Temperature >= 125 {
+			continue
+		}
 		key := st.SensorKey
 		if _, exists := temps[key]; exists {
 			key = fmt.Sprintf("%s_%d", st.SensorKey, i)
