@@ -109,6 +109,18 @@ func loadIdentity(path, id, key string) (identity, error) {
 	return ident, nil
 }
 
+type outboundPacket struct {
+	topic  string
+	packet transport.Packet
+}
+
+func enqueueOutbox(ch chan<- outboundPacket, msg outboundPacket) {
+	select {
+	case ch <- msg:
+	default:
+	}
+}
+
 func runHost(parent context.Context, args []string, logger *slog.Logger) error {
 	var id, key, broker, intervalStr string
 	var jsonOutput bool
@@ -138,7 +150,7 @@ func runHost(parent context.Context, args []string, logger *slog.Logger) error {
 
 	fmt.Printf("device id:  %s\n", ident.ID)
 	fmt.Printf("pairing key: %s\n", ident.Key)
-	fmt.Printf("broker:     %s\n", transport.DefaultBroker)
+	fmt.Printf("broker:     %s\n", broker)
 
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
@@ -161,15 +173,29 @@ func runHost(parent context.Context, args []string, logger *slog.Logger) error {
 
 	collector := agent.Collector{Host: ident.ID, Thresholds: config.Load().Thresholds}
 	intervalCh := make(chan time.Duration, 1)
+	outbox := make(chan outboundPacket, 16)
+
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case msg := <-outbox:
+				if err := client.Publish(ctx, msg.topic, msg.packet); err != nil && ctx.Err() == nil {
+					logger.Warn("publish failed", "error", err)
+				}
+			}
+		}
+	}()
 
 	if err := client.Subscribe(ctx, transport.CommandTopic(ident.ID), func(p transport.Packet) {
-		handleCommand(ctx, client, ident.ID, collector, p, intervalCh, cancel)
+		handleCommand(ident.ID, collector, p, intervalCh, cancel, outbox)
 	}); err != nil {
 		return err
 	}
 
 	logger.Info("host online", "device_id", ident.ID, "interval", interval.String())
-	sendSnapshot(ctx, client, collector, jsonOutput)
+	sendSnapshot(collector, jsonOutput, outbox)
 
 	timer := time.NewTimer(interval)
 	defer timer.Stop()
@@ -192,16 +218,16 @@ func runHost(parent context.Context, args []string, logger *slog.Logger) error {
 			timer.Reset(interval)
 			logger.Info("interval updated", "interval", interval.String())
 		case <-timer.C:
-			sendSnapshot(ctx, client, collector, jsonOutput)
+			sendSnapshot(collector, jsonOutput, outbox)
 			timer.Reset(interval)
 		}
 	}
 }
 
-func handleCommand(ctx context.Context, client *transport.Client, id string, collector agent.Collector, p transport.Packet, intervalCh chan<- time.Duration, cancel context.CancelFunc) {
+func handleCommand(id string, collector agent.Collector, p transport.Packet, intervalCh chan<- time.Duration, cancel context.CancelFunc, outbox chan<- outboundPacket) {
 	cmd := strings.ToLower(strings.TrimSpace(p.Command))
 	reply := func(msg string) {
-		_ = client.Publish(ctx, transport.ReplyTopic(id), transport.Packet{Type: transport.TypeResult, Message: msg})
+		enqueueOutbox(outbox, outboundPacket{topic: transport.ReplyTopic(id), packet: transport.Packet{Type: transport.TypeResult, Message: msg}})
 	}
 
 	switch {
@@ -211,7 +237,7 @@ func handleCommand(ctx context.Context, client *transport.Client, id string, col
 			reply("collect error: " + err.Error())
 			return
 		}
-		_ = client.Publish(ctx, transport.TelemetryTopic(id), transport.Packet{Type: transport.TypeSnapshot, Snapshot: &snap})
+		enqueueOutbox(outbox, outboundPacket{topic: transport.TelemetryTopic(id), packet: transport.Packet{Type: transport.TypeSnapshot, Snapshot: &snap}})
 		reply("ok")
 	case cmd == "ping":
 		reply("pong")
@@ -224,14 +250,17 @@ func handleCommand(ctx context.Context, client *transport.Client, id string, col
 			reply("invalid interval")
 			return
 		}
-		intervalCh <- d
+		select {
+		case intervalCh <- d:
+		default:
+		}
 		reply("interval " + d.String())
 	default:
 		reply("unknown command")
 	}
 }
 
-func sendSnapshot(ctx context.Context, client *transport.Client, collector agent.Collector, jsonOutput bool) {
+func sendSnapshot(collector agent.Collector, jsonOutput bool, outbox chan<- outboundPacket) {
 	snap, err := collector.Collect()
 	if err != nil {
 		slog.Error("collect metrics", "error", err)
@@ -244,9 +273,10 @@ func sendSnapshot(ctx context.Context, client *transport.Client, collector agent
 		fmt.Printf("%s %s cpu=%.1f%% mem=%.1f%% temp=%.1fC uptime=%ds\n",
 			snap.CollectedAt.Format("15:04:05"), snap.Status, snap.CPUUsage, snap.MemoryUsage, snap.MaxTemp, snap.Uptime)
 	}
-	if err := client.Publish(ctx, transport.TelemetryTopic(snap.Host), transport.Packet{Type: transport.TypeSnapshot, Snapshot: &snap}); err != nil && ctx.Err() == nil {
-		slog.Error("publish snapshot", "error", err)
-	}
+	enqueueOutbox(outbox, outboundPacket{
+		topic:  transport.TelemetryTopic(snap.Host),
+		packet: transport.Packet{Type: transport.TypeSnapshot, Snapshot: &snap},
+	})
 }
 
 func runWatch(parent context.Context, args []string, logger *slog.Logger) error {

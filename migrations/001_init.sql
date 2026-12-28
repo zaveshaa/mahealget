@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS metrics_history (
     collected_at TIMESTAMPTZ NOT NULL,
     status TEXT NOT NULL,
     cpu_usage DOUBLE PRECISION NOT NULL,
+    cpu_count BIGINT NOT NULL DEFAULT 0,
     memory_usage DOUBLE PRECISION NOT NULL,
     memory_total BIGINT NOT NULL,
     memory_used BIGINT NOT NULL,

@@ -69,13 +69,16 @@ func Connect(ctx context.Context, cfg Config, logger *slog.Logger) (*Client, err
 
 	conn := mqtt.NewClient(opts)
 	token := conn.Connect()
-	done := make(chan error, 1)
-	go func() { done <- token.Error() }()
+	done := make(chan struct{})
+	go func() {
+		token.Wait()
+		close(done)
+	}()
 	select {
 	case <-ctx.Done():
 		return nil, ctx.Err()
-	case err := <-done:
-		if err != nil {
+	case <-done:
+		if err := token.Error(); err != nil {
 			return nil, fmt.Errorf("connect to %s: %w", broker, err)
 		}
 	case <-time.After(15 * time.Second):
@@ -105,9 +108,9 @@ func (c *Client) Publish(ctx context.Context, topic string, p Packet) error {
 }
 
 func (c *Client) publishRaw(ctx context.Context, topic string, payload []byte, retained bool) error {
-	return c.withRetry(ctx, func() error {
+	return c.withRetry(ctx, 3, 200*time.Millisecond, func() error {
 		token := c.conn.Publish(topic, 1, retained, payload)
-		if !token.WaitTimeout(5 * time.Second) {
+		if !token.WaitTimeout(2 * time.Second) {
 			return errors.New("publish timed out")
 		}
 		return token.Error()
@@ -119,7 +122,7 @@ func (c *Client) PublishPresence(ctx context.Context, state string) error {
 }
 
 func (c *Client) Subscribe(ctx context.Context, topic string, handler func(Packet)) error {
-	return c.withRetry(ctx, func() error {
+	return c.withRetry(ctx, 20, 500*time.Millisecond, func() error {
 		token := c.conn.Subscribe(topic, 1, func(_ mqtt.Client, m mqtt.Message) {
 			data, err := Open(c.key, m.Payload())
 			if err != nil {
@@ -141,7 +144,7 @@ func (c *Client) Subscribe(ctx context.Context, topic string, handler func(Packe
 }
 
 func (c *Client) SubscribeRaw(ctx context.Context, topic string, handler func(string)) error {
-	return c.withRetry(ctx, func() error {
+	return c.withRetry(ctx, 20, 500*time.Millisecond, func() error {
 		token := c.conn.Subscribe(topic, 1, func(_ mqtt.Client, m mqtt.Message) {
 			handler(string(m.Payload()))
 		})
@@ -152,9 +155,9 @@ func (c *Client) SubscribeRaw(ctx context.Context, topic string, handler func(st
 	})
 }
 
-func (c *Client) withRetry(ctx context.Context, op func() error) error {
+func (c *Client) withRetry(ctx context.Context, attempts int, delay time.Duration, op func() error) error {
 	var lastErr error
-	for i := 0; i < 20; i++ {
+	for i := 0; i < attempts; i++ {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -162,7 +165,7 @@ func (c *Client) withRetry(ctx context.Context, op func() error) error {
 		if lastErr == nil {
 			return nil
 		}
-		timer := time.NewTimer(500 * time.Millisecond)
+		timer := time.NewTimer(delay)
 		select {
 		case <-ctx.Done():
 			timer.Stop()

@@ -75,7 +75,7 @@ func readTemperatures() (map[string]float64, float64) {
 
 	maxTemp := 0.0
 	for i, st := range stats {
-		if st.Temperature <= 0 || st.Temperature >= 125 {
+		if !validTemperature(st.Temperature) {
 			continue
 		}
 		key := st.SensorKey
@@ -88,6 +88,10 @@ func readTemperatures() (map[string]float64, float64) {
 		}
 	}
 	return temps, maxTemp
+}
+
+func validTemperature(v float64) bool {
+	return v > 0 && v < 125
 }
 
 func percent(values []float64) float64 {
@@ -110,8 +114,8 @@ func Evaluate(s *domain.Snapshot, t config.Thresholds) {
 		case crit > 0 && value >= crit:
 			status = domain.StatusCritical
 			reasons = append(reasons, fmt.Sprintf("%s=%.1f%s", name, value, unit))
-		case warn > 0 && value >= warn && status != domain.StatusCritical:
-			if status != domain.StatusWarning {
+		case warn > 0 && value >= warn:
+			if status != domain.StatusCritical {
 				status = domain.StatusWarning
 			}
 			reasons = append(reasons, fmt.Sprintf("%s=%.1f%s", name, value, unit))

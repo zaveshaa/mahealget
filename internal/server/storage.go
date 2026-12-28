@@ -60,7 +60,10 @@ func (s *Storage) Close() {
 
 func (s *Storage) Migrate(ctx context.Context) error {
 	if _, err := s.pool.Exec(ctx, migrations.InitSQL); err != nil {
-		return fmt.Errorf("apply migration: %w", err)
+		return fmt.Errorf("apply migration 001: %w", err)
+	}
+	if _, err := s.pool.Exec(ctx, migrations.AddCPUCountSQL); err != nil {
+		return fmt.Errorf("apply migration 002: %w", err)
 	}
 	return nil
 }
